@@ -140,6 +140,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  /// Returns all assignments for [choreId] that are active on [normDay].
+  List<QueryDocumentSnapshot> _getActiveAssignmentsForDay(
+    List<QueryDocumentSnapshot> assignments,
+    String choreId,
+    DateTime normDay,
+  ) {
+    final List<QueryDocumentSnapshot> active = [];
+    for (var doc in assignments) {
+      final data = doc.data() as Map<String, dynamic>;
+      if (data['choreId'] != choreId) continue;
+
+      final aStart = (data['date'] as Timestamp).toDate();
+      final aEnd = data.containsKey('endDate') ? (data['endDate'] as Timestamp).toDate() : aStart;
+      final normAStart = DateTime(aStart.year, aStart.month, aStart.day);
+      final normAEnd = DateTime(aEnd.year, aEnd.month, aEnd.day);
+
+      if (normDay.compareTo(normAStart) >= 0 && normDay.compareTo(normAEnd) <= 0) {
+        active.add(doc);
+      }
+    }
+    return active;
+  }
+
   Future<void> _showFalseReportDialog({
     required String assignmentId,
     required String choreTitle,
@@ -945,32 +968,40 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               // Rows for each chore
                               ...chores.map((chore) {
                                 List<Widget> cells = [];
+                                int skipDays = 0;
 
                                 for (int i = 0; i < 7; i++) {
-                                  DateTime currentDay = startBounds.add(Duration(days: i));
-                                  final normCurrent = DateTime(currentDay.year, currentDay.month, currentDay.day);
-                                  
-                                  List<QueryDocumentSnapshot> activeAssigns = [];
-                                  for (var doc in assignments) {
-                                    final data = doc.data() as Map<String, dynamic>;
-                                    if (data['choreId'] != chore.id) continue;
-
-                                    final aStart = (data['date'] as Timestamp).toDate();
-                                    final aEnd = data.containsKey('endDate') ? (data['endDate'] as Timestamp).toDate() : aStart;
-                                    final normAStart = DateTime(aStart.year, aStart.month, aStart.day);
-                                    final normAEnd = DateTime(aEnd.year, aEnd.month, aEnd.day);
-
-                                    if (normCurrent.compareTo(normAStart) >= 0 && normCurrent.compareTo(normAEnd) <= 0) {
-                                      activeAssigns.add(doc);
-                                    }
+                                  if (skipDays > 0) {
+                                    skipDays--;
+                                    continue;
                                   }
 
+                                  DateTime currentDay = startBounds.add(Duration(days: i));
+                                  final normCurrent = DateTime(currentDay.year, currentDay.month, currentDay.day);
+                                  final activeAssigns = _getActiveAssignmentsForDay(assignments, chore.id, normCurrent);
+
                                   if (activeAssigns.isNotEmpty) {
+                                    final currentIds = activeAssigns.map((d) => d.id).toSet();
+                                    int flex = 1;
+                                    for (int j = i + 1; j < 7; j++) {
+                                      final nextDay = startBounds.add(Duration(days: j));
+                                      final normNext = DateTime(nextDay.year, nextDay.month, nextDay.day);
+                                      final nextIds = _getActiveAssignmentsForDay(assignments, chore.id, normNext)
+                                          .map((d) => d.id)
+                                          .toSet();
+                                      if (nextIds.length == currentIds.length && nextIds.containsAll(currentIds)) {
+                                        flex++;
+                                      } else {
+                                        break;
+                                      }
+                                    }
+                                    skipDays = flex - 1;
+
                                     const List<String> weekDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
                                     cells.add(
                                       Container(
-                                        width: 100.0,
+                                        width: 100.0 * flex,
                                         decoration: BoxDecoration(
                                           border: Border(left: BorderSide(color: Colors.grey.shade300)),
                                         ),
